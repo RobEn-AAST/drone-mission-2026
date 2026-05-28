@@ -1,0 +1,33 @@
+# Drone mission Python requirements.
+#
+# Install Python packages:
+#   python -m pip install -r requirements.txt
+#
+# Extra system tools required by detect_flag.py:
+# - ExifTool: reads GoPro GPS telemetry metadata
+# - FFmpeg/ffprobe: supports video metadata and container GPS fallback
+# - Tkinter: used by the video/stream picker and gallery GUI
+#
+# Linux, Ubuntu/Debian:
+#   sudo apt update
+#   sudo apt install exiftool ffmpeg python3-tk
+#
+# Windows:
+#   1. Install Python from https://www.python.org/downloads/windows/
+#      During setup, enable "Add python.exe to PATH".
+#   2. Install ExifTool from https://exiftool.org/
+#      Make sure exiftool.exe is available in PATH.
+#   3. Install FFmpeg from https://ffmpeg.org/download.html
+#      Make sure ffmpeg.exe and ffprobe.exe are available in PATH.
+#   4. Tkinter usually comes with the normal Python installer.
+#      If popups fail, reinstall Python and include the Tcl/Tk option.
+
+fastapi>=0.110
+ffmpeg-python>=0.2
+gpmf>=0.1
+numpy>=1.26
+opencv-python>=4.9
+Pillow>=10.0
+requests>=2.31
+ultralytics>=8.2
+uvicorn>=0.29
