@@ -93,8 +93,7 @@ def is_valid_lat_lon(lat, lon):
 def load_exiftool_gopro_gps_points(video_path):
     """
     Extract moving GoPro GPS telemetry from ExifTool's embedded metadata.
-    HERO13 exposes moving GPS samples as GoPro_GPS9 inside Track4.
-    Some older GoPros may expose moving GPS samples as GoPro_GPS5.
+    Uses standard GPS tags that work reliably across GoPro models.
     """
     cmd = [
         "exiftool",
@@ -103,71 +102,84 @@ def load_exiftool_gopro_gps_points(video_path):
         "-a",
         "-s",
         "-n",
-        # Some ExifTool versions expose HERO13 GoPro_GPS9 only as an unknown tag.
         "-u",
-        "-GoPro_GPS9",
-        "-GoPro_GPS5",
+        "-GPSLatitude",
+        "-GPSLongitude", 
+        "-GPSAltitude",
+        "-GPSLatitudeRef",
+        "-GPSLongitudeRef",
+        "-GPSAltitudeRef",
+        "-GPSSpeed",
+        "-GPSTimeStamp",
         str(video_path),
     ]
     result = subprocess.run(cmd, capture_output=True, text=True, check=True)
     points = []
-
+    
+    # Parse the output to collect all GPS samples
+    current_point = {}
+    
     for line in result.stdout.splitlines():
-        is_gps9 = "GoPro_GPS9" in line
-        is_gps5 = "GoPro_GPS5" in line
-        if not is_gps9 and not is_gps5:
-            continue
-
-        _, separator, sample_text = line.partition(":")
-        if not separator:
-            continue
-
-        for sample in sample_text.split(","):
-            try:
-                values = re.findall(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?", sample)
-                expected_count = 9 if is_gps9 else 5
-                if len(values) < expected_count:
-                    continue
-
-                lat = float(values[0])
-                lon = float(values[1])
-                alt = float(values[2])
-                speed_2d = float(values[3])
-                speed_3d = float(values[4])
-                gps_days = float(values[5]) if is_gps9 else None
-                gps_seconds = float(values[6]) if is_gps9 else None
-                dop = float(values[7]) if is_gps9 else None
-                fix = int(float(values[8])) if is_gps9 else None
-            except ValueError:
-                continue
-
-            if fix is not None and fix < 2:
-                continue
-            if not is_valid_lat_lon(lat, lon):
-                continue
-
-            point = {
+        if "GPSLatitude" in line and "Ref" not in line:
+            parts = line.split(":", 1)
+            if len(parts) == 2:
+                current_point["lat"] = float(parts[1].strip())
+        elif "GPSLongitude" in line and "Ref" not in line:
+            parts = line.split(":", 1)
+            if len(parts) == 2:
+                current_point["lon"] = float(parts[1].strip())
+        elif "GPSAltitude" in line and "Ref" not in line:
+            parts = line.split(":", 1)
+            if len(parts) == 2:
+                current_point["alt"] = float(parts[1].strip())
+        elif "GPSSpeed" in line:
+            parts = line.split(":", 1)
+            if len(parts) == 2:
+                current_point["speed_2d"] = float(parts[1].strip())
+        elif "GPSTimeStamp" in line:
+            # Time stamp marks the start of a new GPS sample
+            if current_point and "lat" in current_point and "lon" in current_point:
+                if is_valid_lat_lon(current_point["lat"], current_point["lon"]):
+                    current_point["valid"] = True
+                    current_point["source"] = "exiftool_standard_gps"
+                    points.append(current_point.copy())
+            current_point = {}
+    
+    # Add the last point if valid
+    if current_point and "lat" in current_point and "lon" in current_point:
+        if is_valid_lat_lon(current_point["lat"], current_point["lon"]):
+            current_point["valid"] = True
+            current_point["source"] = "exiftool_standard_gps"
+            points.append(current_point)
+    
+    # If we have no points but got GPS data, try a simpler approach
+    if not points and (result.stdout.strip()):
+        # Fallback: assume single GPS point (static)
+        lat = lon = alt = None
+        for line in result.stdout.splitlines():
+            if "GPSLatitude" in line and "Ref" not in line:
+                parts = line.split(":", 1)
+                if len(parts) == 2:
+                    lat = float(parts[1].strip())
+            elif "GPSLongitude" in line and "Ref" not in line:
+                parts = line.split(":", 1)
+                if len(parts) == 2:
+                    lon = float(parts[1].strip())
+            elif "GPSAltitude" in line and "Ref" not in line:
+                parts = line.split(":", 1)
+                if len(parts) == 2:
+                    alt = float(parts[1].strip())
+        
+        if lat is not None and lon is not None:
+            points.append({
                 "lat": lat,
                 "lon": lon,
-                "alt": alt,
-                "speed_2d": speed_2d,
-                "speed_3d": speed_3d,
+                "alt": alt or 0.0,
                 "valid": True,
-                "source": "exiftool_gopro_gps9" if is_gps9 else "exiftool_gopro_gps5"
-            }
-            if gps_days is not None:
-                point["gps_days"] = gps_days
-            if gps_seconds is not None:
-                point["gps_seconds"] = gps_seconds
-            if dop is not None:
-                point["dop"] = dop
-            if fix is not None:
-                point["fix"] = fix
-
-            points.append(point)
-
+                "source": "exiftool_standard_gps_single"
+            })
+    
     return points
-
 
 def load_gpmf_gps_points(video_path):
     # Older GoPro files can still work with the Python gpmf parser.
